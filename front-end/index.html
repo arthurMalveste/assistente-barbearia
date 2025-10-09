@@ -22,12 +22,25 @@
         <a href="#" onclick="loadPage('calendar.html')">📅 Calendário</a>
         <a href="#" onclick="loadPage('barbers.html')">💈 Gerenciar Barbeiros</a>
         <a href="#" onclick="loadPage('horarios.html')">🕒 Horários</a>
+        <a href="#" onclick="logout()">🚪 Logout</a>
     </nav>
     <iframe id="content" src="calendar.html"></iframe>
     <script>
         function loadPage(page) {
             document.getElementById('content').src = page;
         }
+
+         function loadPage(page) {
+        document.getElementById('content').src = page;
+    }
+
+    function logout() {
+        // Remove token e apiKey do localStorage
+        localStorage.removeItem('token');
+        localStorage.removeItem('apiKey');
+        // Redireciona para login
+        window.location.href = 'login.html';
+    }
     </script>
 </body>
 </html>
