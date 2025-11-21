@@ -58,49 +58,67 @@ let barbers = [];
 // Adicione este bloco de código em chatbot.js
 
 // --- CONFIGURAÇÃO DO LEMBRETE ---
-const HORAS_LEMBRETE = 1; // Enviar lembrete com 1 horas de antecedência
+// Enviar lembrete com X horas de antecedência
+const HORAS_LEMBRETE = 1;
+
+// Janela de segurança (tempo máximo que o servidor pode ficar offline sem perder lembretes)
+const JANELA_MINUTOS = 15;
 
 /**
- * Verifica agendamentos e envia lembretes.
- * Esta função é chamada periodicamente pelo node-cron.
+ * CRON REESCRITO — À PROVA DE FALHAS
+ * Verifica agendamentos dentro de uma janela de tempo e envia lembrete
  */
 async function checarEEnviarLembretes() {
     console.log('⏰ [CRON] Verificando agendamentos para enviar lembretes...');
-    
-    // Garante que a lista de barbeiros está atualizada
+
+    const agora = moment();
+    const inicioJanela = moment().subtract(JANELA_MINUTOS, 'minutes');
+    const fimJanela = moment().add(HORAS_LEMBRETE, 'hours');
+
+    // Recarregar barbeiros
     await reloadBarbers();
 
     try {
         const { data: appointments } = await apiClient.get('/appointments');
-        const agora = moment();
 
         for (const app of appointments) {
-            // Verifica se o lembrete já foi enviado ou se o status não é 'agendado'
-            if (app.lembrete_enviado || app.status !== 'agendado') {
-                continue;
-            }
+            // Ignora se já enviou lembrete
+            if (app.lembrete_enviado) continue;
+
+            // Ignora se não estiver agendado
+            if (app.status !== 'agendado') continue;
 
             const dataAgendamento = moment(app.data_hora);
-            const diffHoras = dataAgendamento.diff(agora, 'hours');
-            
-            // Condição: O agendamento é no futuro, mas dentro da janela de lembrete?
-            if (diffHoras > 0 && diffHoras <= HORAS_LEMBRETE) {
-                const barber = barbers.find(b => b.id === app.barber_id);
-                const nomeBarbeiro = barber ? barber.nome : 'nosso barbeiro';
-                const clienteJid = `${app.cliente_numero}@s.whatsapp.net`;
-                
-                const mensagem = `👋 Olá, ${app.cliente_nome}! Passando para lembrar do seu agendamento , dia ${dataAgendamento.format('DD/MM')} às ${dataAgendamento.format('HH:mm')}, com ${nomeBarbeiro}. Contamos com você!`;
 
-                console.log(`✉️  [LEMBRETE] Enviando para ${clienteJid}`);
+            // Verifica se o horário se enquadra na janela
+            const dentroDaJanela =
+                dataAgendamento.isAfter(inicioJanela) &&
+                dataAgendamento.isBefore(fimJanela);
 
-                // Envia a mensagem de lembrete
+            if (!dentroDaJanela) continue;
+
+            const barber = barbers.find(b => b.id === app.barber_id);
+            const nomeBarbeiro = barber ? barber.nome : 'nosso barbeiro';
+            const clienteJid = `${app.cliente_numero}@s.whatsapp.net`;
+
+            const mensagem = `👋 Olá, ${app.cliente_nome}! Só passando para lembrar do seu agendamento dia *${dataAgendamento.format('DD/MM')}* às *${dataAgendamento.format('HH:mm')}*, com *${nomeBarbeiro}*. Esperamos você!`;
+
+            console.log(`✉️  [LEMBRETE] Preparando envio do lembrete do agendamento ${app.id}`);
+
+            // Envio do lembrete
+            try {
                 await sock.sendMessage(clienteJid, { text: mensagem });
 
-                // Atualiza o agendamento na API para marcar que o lembrete foi enviado
-                const updatedAppointment = { ...app, lembrete_enviado: 1 };
-                await apiClient.put(`/appointments/${app.id}`, updatedAppointment);
-                
-                console.log(`✅ [LEMBRETE] Lembrete para agendamento ${app.id} enviado e marcado.`);
+                // Marca lembrete como enviado
+                await apiClient.put(`/appointments/${app.id}`, {
+                    ...app,
+                    lembrete_enviado: 1,
+                    lembrete_enviado_em: agora.toISOString()
+                });
+
+                console.log(`✅ [LEMBRETE] Lembrete enviado para ${clienteJid}`);
+            } catch (err) {
+                console.error(`❌ [LEMBRETE] Erro ao enviar mensagem:`, err.message);
             }
         }
     } catch (error) {
@@ -108,8 +126,9 @@ async function checarEEnviarLembretes() {
     }
 }
 
-
+// Executa o cron a cada 5 minutos
 cron.schedule('*/5 * * * *', checarEEnviarLembretes);
+
 
 // ##################################################################
 // ##               FUNÇÕES AUXILIARES E DE NEGÓCIO                ##
